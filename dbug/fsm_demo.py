@@ -27,19 +27,7 @@ def make_fsm(T, threshold, dt):
     return QuadrupedContactFSM(t_c_bar=(1.0 - threshold) * T, t_c=T - dt, t_0=0.0)
 
 
-def fsm_step(fsm, s_vec, phi_vec, T, threshold):
-    """다리별로 FSM 을 갱신하고 QP 에 넘길 stance 벡터를 돌려준다.
 
-    s_vec, phi_vec : (4,) [FL, FR, RL, RR] 순
-    반환           : (4,) s_phi, 1 = stance
-
-    다리마다 phase 시간이 다르므로 QuadrupedContactFSM.update() 는 쓰지 않는다
-    (그쪽은 네 다리에 같은 t 를 넘긴다).
-    """
-    for i, name in enumerate(LEGS):
-        t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
-        fsm.legs[name].update(int(s_vec[i]), t_leg)
-    return np.array([fsm.legs[name].s_phi for name in LEGS])
 
 
 # ── 여기부터는 데모용 ──────────────────────────────────────────────────────
@@ -54,6 +42,19 @@ def fake_s_hat(phi_vec, t, threshold):
         s[LEGS.index("RR")] = 0      # stance 시작인데 아직 못 닿음
     return s
 
+def fsm_step(fsm, s_vec, phi_vec, T, threshold):
+    """다리별로 FSM 을 갱신하고 QP 에 넘길 stance 벡터를 돌려준다.
+
+    s_vec, phi_vec : (4,) [FL, FR, RL, RR] 순
+    반환           : (4,) s_phi, 1 = stance
+
+    다리마다 phase 시간이 다르므로 QuadrupedContactFSM.update() 는 쓰지 않는다
+    (그쪽은 네 다리에 같은 t 를 넘긴다).
+    """
+    for i, name in enumerate(LEGS):
+        t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
+        fsm.legs[name].update(int(s_vec[i]), t_leg)
+    return np.array([fsm.legs[name].s_phi for name in LEGS])
 
 def main():
     cm = ContactModel()

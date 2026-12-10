@@ -214,6 +214,13 @@ class FootForce:
         return tau_d  # 18x1
 
 
+class FootPlacement:
+    def __init__(self):
+        
+
+
+
+
 if __name__ == "__main__":
     # 테스트 코드
     xml_path = './unitree_go2/scene_mjx.xml'
