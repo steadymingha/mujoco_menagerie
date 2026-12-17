@@ -20,6 +20,8 @@ Transition conditions:
 from enum import Enum, auto
 from dataclasses import dataclass
 
+import numpy as np
+
 
 class ContactState(Enum):
     SWING = auto()
@@ -112,20 +114,19 @@ class QuadrupedContactFSM:
             for name in self.LEG_NAMES
         }
 
-    def update(self, s_hats: dict[str, int], t: float) -> dict[str, ContactState]:
+    def update(self, s_vec, phi_vec, T: float, threshold: float) -> np.ndarray:
         """
-        전체 다리 FSM 업데이트.
+        다리별로 FSM 을 갱신하고 QP 에 넘길 stance 벡터를 돌려준다.
 
         Args:
-            s_hats: {"FR": 0, "FL": 1, "RR": 1, "RL": 0}
-            t: current phase time
+            s_vec, phi_vec: (4,) LEG_NAMES 순
         Returns:
-            각 다리의 현재 상태
+            (4,) s_phi, 1 = stance
         """
-        return {
-            name: fsm.update(s_hats[name], t)
-            for name, fsm in self.legs.items()
-        }
+        for i, name in enumerate(self.LEG_NAMES):
+            t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
+            self.legs[name].update(int(s_vec[i]), t_leg)
+        return np.array([self.legs[name].s_phi for name in self.LEG_NAMES])
 
     def get_contact_pattern(self) -> dict[str, tuple[int, int]]:
         """각 다리의 (ŝ, s_φ) 출력"""

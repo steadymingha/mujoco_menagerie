@@ -14,6 +14,10 @@ L_CALF = 0.213
 LEGS = ['front_left', 'front_right', 'hind_left', 'hind_right']
 # 관절 유형 리스트
 JOINTS = ['abduction', 'hip', 'knee']
+# 다리별 오프셋 (FL, FR, RL, RR 순서)
+X_BASE_OFFSETS = np.array([+X_BASE_OFFSET, +X_BASE_OFFSET, -X_BASE_OFFSET, -X_BASE_OFFSET])
+Y_BASE_OFFSETS = np.array([+Y_BASE_OFFSET, -Y_BASE_OFFSET, +Y_BASE_OFFSET, -Y_BASE_OFFSET])
+Y_OFFSETS = np.array([+Y_OFFSET, -Y_OFFSET, +Y_OFFSET, -Y_OFFSET])
 
 class FootHeight:
     def __init__(self):
@@ -44,10 +48,6 @@ class FootHeight:
         s23 = np.sin(theta_hip + theta_knee)
         c23 = np.cos(theta_hip + theta_knee)
 
-        # 다리별 오프셋 (FL, FR, RL, RR 순서)
-        X_BASE_OFFSETS = np.array([+0.1934, +0.1934, -0.1934, -0.1934])
-        Y_BASE_OFFSETS = np.array([+0.0465, -0.0465, +0.0465, -0.0465])
-        Y_OFFSETS = np.array([+0.0955, -0.0955, +0.0955, -0.0955])
         FOOT_OFFSET_X = -0.002
 
         # 발 위치 계산 (hip frame 기준)
@@ -64,6 +64,15 @@ class FootHeight:
         foot_z = foot_z_hip
 
         return np.vstack([foot_x, foot_y, foot_z])
+
+    def get_hip_position(self, data):
+        """body frame 기준 hip(thigh) 관절 위치 (3, 4), 열 순서 FL, FR, RL, RR"""
+        theta_abduction = np.array([data.sensor(f'abduction_{leg}_pos').data[0] for leg in LEGS])
+        hip_x = X_BASE_OFFSETS
+        hip_y = Y_BASE_OFFSETS + Y_OFFSETS * np.cos(theta_abduction)
+        hip_z = Y_OFFSETS * np.sin(theta_abduction)
+        
+        return np.vstack([hip_x, hip_y, hip_z])
 
     def get_foot_position(self):
         return self.foot_world
@@ -214,8 +223,8 @@ class FootForce:
         return tau_d  # 18x1
 
 
-class FootPlacement:
-    def __init__(self):
+# class FootPlacement:
+#     def __init__(self):
         
 
 

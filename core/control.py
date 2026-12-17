@@ -168,7 +168,7 @@ class GaitController:
 
         return pcom2dot_d
     
-    def angular_acceleration_cmd(self, sim, data, dt, roll_d, pitch_d, yaw_d=0):
+    def angular_acceleration_cmd(self, data, dt, roll_d, pitch_d, yaw_d=0):
         # Kp_w = 50.0
         # kd_w = 25.0
         Kp_w = np.array([100.0, 100.0, 100.0])
@@ -201,50 +201,87 @@ class GaitController:
         
         # return omegadot_b_d
     
-    def balance_controller(self, sim, p, s_phi, phi, J, pcomdotb_d, yaw_rate_d = 0): # p : estimation, q : sensor(gyro)
+    def get_desired_state(self, sim, p, s_phi, phi, pcomdotb_d, yaw_rate_d = 0): # p : estimation, q : sensor(gyro):
         model = sim.model
         data = sim.data
-        dt = model.opt.timestep
-        pcom = data.subtree_com[0]
+        self.dt = model.opt.timestep
+        self.pcom = data.subtree_com[0]
         pcom_d = self.predictive_support_polygon(p.T, s_phi, phi)
         pitch_d, roll_d, slope = self.posture_adjustment(p)
         
         if self.com_offset is None:
             foot_center = pcom_d.copy()
-            self.com_offset = pcom[:2] - foot_center[:2]
+            self.com_offset = self.pcom[:2] - foot_center[:2]
 
         pcom_d[0] += self.com_offset[0]
         pcom_d[1] += self.com_offset[1]
 
         ## desired robot height calculation
-        z0 = 0.225#25#0.225 #0.27
+        z0 = 0.225#25#0.225 #0.27                               # swing control
         # z_gnd = ( np.array([1, pcom[0], pcom[1]]) @ slope ).item()
         z_gnd = slope[0].item()
         pcom_d_z = z_gnd + z0
         pcom_d[2] = pcom_d_z
 
-        # if 1.5 < sim.sim_time < 1.52:
-        #     print(f"feet z: {p[2,:]}")
-        #     print(f"z_gnd: {z_gnd:.4f}, z0: {z0}, pcom_d_z: {pcom_d_z:.4f}")
-        #     print(f"pcom_z - z_gnd: {pcom[2]-z_gnd:.4f}")
         # yaw_d calculation ##
         yaw_d = self.yaw_dprev + yaw_rate_d * dt
         self.yaw_dprev = yaw_d
 
         ## p dot com d calculation (body -> world)
         R_yaw = euler123_to_R(0, 0, yaw_d)
-        self.pcomdot_d = R_yaw @ pcomdotb_d
+        pcomdot_d = R_yaw @ pcomdotb_d
+
+        return z0, pcom_d, pcomdot_d, roll_d, pitch_d, yaw_d
+
+    # def balance_controller(self, sim, p, s_phi, phi, J, pcomdotb_d, yaw_rate_d = 0): # p : estimation, q : sensor(gyro)
+    def balance_controller(self, sim, p, s_phi, J, pcomdot_d, roll_d, pitch_d, yaw_d, z0): # p : estimation, q : sensor(gyro)
+        # model = sim.model
+        # data = sim.data
+        # dt = model.opt.timestep
+        # pcom = data.subtree_com[0]
+        # pcom_d = self.predictive_support_polygon(p.T, s_phi, phi)
+        # pitch_d, roll_d, slope = self.posture_adjustment(p)
+        
+        # if self.com_offset is None:
+        #     foot_center = pcom_d.copy()
+        #     self.com_offset = pcom[:2] - foot_center[:2]
+
+        # pcom_d[0] += self.com_offset[0]
+        # pcom_d[1] += self.com_offset[1]
+
+        # ## desired robot height calculation
+        # z0 = 0.225#25#0.225 #0.27
+        # # z_gnd = ( np.array([1, pcom[0], pcom[1]]) @ slope ).item()
+        # z_gnd = slope[0].item()
+        # pcom_d_z = z_gnd + z0
+        # pcom_d[2] = pcom_d_z
+
+        # # if 1.5 < sim.sim_time < 1.52:
+        # #     print(f"feet z: {p[2,:]}")
+        # #     print(f"z_gnd: {z_gnd:.4f}, z0: {z0}, pcom_d_z: {pcom_d_z:.4f}")
+        # #     print(f"pcom_z - z_gnd: {pcom[2]-z_gnd:.4f}")
+        # # yaw_d calculation ##
+        # yaw_d = self.yaw_dprev + yaw_rate_d * dt
+        # self.yaw_dprev = yaw_d
+
+
+        # ## p dot com d calculation (body -> world)
+        # R_yaw = euler123_to_R(0, 0, yaw_d)
+        # self.pcomdot_d = R_yaw @ pcomdotb_d
 
         # pcomdotb_d = 0 # translate user input pcomdotb_d to world frame
         # yaw_d = 0 # integrate user input yaw_rate_d
 
 
-        pcom2dot_d = self.translational_acceleration_cmd(sim.data, pcom_d, pcom, self.pcomdot_d)
+        pcom2dot_d = self.translational_acceleration_cmd(sim.data, pcom_d, self.pcom, pcomdot_d)
         # omegadotb_d = self.angular_acceleration_cmd(sim.data, dt, roll_d, pitch_d, yaw_d)
-        omegadotw_d = self.angular_acceleration_cmd(sim ,sim.data, dt, roll_d, pitch_d, yaw_d)
+        omegadotw_d = self.angular_acceleration_cmd(sim.data, self.dt, roll_d, pitch_d, yaw_d)
         # omegadotw_d = np.zeros(3)
         # b_d = self.force_desired(sim, pcom2dot_d, omegadotb_d)
         b_d = self.force_desired(sim, pcom2dot_d, omegadotw_d)
+
+
+
 
         # if 3.0 < sim.sim_time < 5.0:
         #     m = sim.model.body_subtreemass[0]
@@ -252,7 +289,7 @@ class GaitController:
             
         # S = np.diag([1, 1, 10, 5, 5, 5])
         S = np.diag([10, 10, 10, 5, 5, 5])
-        tq_d = self.qp_solution(pcom, p, s_phi, b_d, S, J)
+        tq_d = self.qp_solution(self.pcom, p, s_phi, b_d, S, J)
         # if sim.sim_time % 0.5 < sim.model.opt.timestep and sim.sim_time > 1.5:
         #     print(f"t={sim.sim_time:.1f} pcom_z={pcom[2]:.4f} pcom_d_z={pcom_d[2]:.4f}")
         return pcom_d, pcom, tq_d
@@ -320,18 +357,18 @@ class GaitController:
         # 1행(y)| y1 ​| y2 ​| y3​ | y4​
  
 
-    def swing_controller(self, p_hip, T_cphi):
+    def swing_controller(self, z0, p_hip, T_cphi, pcomdot_d):
         # the step location on the 2D ground plane for foot i
         # self.pcomdot_d, pcomdot -> Values retrieved from balance_controller
         # Tc_phi : nominal scheduled contact phase (stance) time
         # p_hip : position of the corresponding hip i
         # 2D projection
         g = 9.8
-        z0 = 0.225  # Keep in sync with balance_controller
+        # z0 = 0.225  # Keep in sync with balance_controller
 
         p_step = []
         for i in range(4): # p_hip.T[i] 2x1
-            p_step.append(p_hip.T[i] + 0.5 * T_cphi * self.pcomdot_d[0:2] + math.sqrt(z0/g) * (self.pcomdot[0:2] - self.pcomdot_d[0:2]))
+            p_step.append(p_hip.T[i] + 0.5 * T_cphi * pcomdot_d[0:2] + math.sqrt(z0/g) * (self.pcomdot[0:2] - pcomdot_d[0:2]))
 
         #T_stance = T_gait * duty_factor
         # duty_factor: 한 주기에서 스탠스 비율

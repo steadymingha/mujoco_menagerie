@@ -1,7 +1,7 @@
 """debug only: QuadrupedContactFSM 사용 예제.
 
 ContactModel 의 phase(phi) + 접촉 추정(s_hat) -> FSM -> QP 에 넘길 stance 벡터.
-main.py 에 넣을 부분은 아래 make_fsm() / fsm_step() 두 개뿐이고,
+main.py 에 넣을 부분은 아래 make_fsm() 와 fsm.update() 호출뿐이고,
 나머지는 동작을 눈으로 보기 위한 테스트 코드다.
 
 실행: 프로젝트 루트에서  uv run python dbug/fsm_demo.py
@@ -42,20 +42,6 @@ def fake_s_hat(phi_vec, t, threshold):
         s[LEGS.index("RR")] = 0      # stance 시작인데 아직 못 닿음
     return s
 
-def fsm_step(fsm, s_vec, phi_vec, T, threshold):
-    """다리별로 FSM 을 갱신하고 QP 에 넘길 stance 벡터를 돌려준다.
-
-    s_vec, phi_vec : (4,) [FL, FR, RL, RR] 순
-    반환           : (4,) s_phi, 1 = stance
-
-    다리마다 phase 시간이 다르므로 QuadrupedContactFSM.update() 는 쓰지 않는다
-    (그쪽은 네 다리에 같은 t 를 넘긴다).
-    """
-    for i, name in enumerate(LEGS):
-        t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
-        fsm.legs[name].update(int(s_vec[i]), t_leg)
-    return np.array([fsm.legs[name].s_phi for name in LEGS])
-
 def main():
     cm = ContactModel()
     T, TH, dt = cm.T, cm.THRESHOLD, 0.002
@@ -71,7 +57,7 @@ def main():
         phi_vec, _ = cm.get_current_phase(t)
         s_vec = fake_s_hat(phi_vec, t, TH)
 
-        contact = fsm_step(fsm, s_vec, phi_vec, T, TH)
+        contact = fsm.update(s_vec, phi_vec, T, TH)
 
         for i, name in enumerate(LEGS):   # 상태가 바뀐 순간만 출력
             state = fsm.legs[name].state.name

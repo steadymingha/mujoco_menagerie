@@ -34,6 +34,9 @@ def main():
     fh = FootHeight()   #
     cm = ContactModel() # leg contact detection
 
+    T, TH, dt = cm.T, cm.THRESHOLD, 0.002
+    fsm = QuadrupedContactFSM(t_c_bar=(1.0 - TH) * T, t_c=T - dt, t_0=0.0)
+
     gait = GaitController()
     ctrl = JointController(sim)
     user_input = KeyboardController()
@@ -67,7 +70,11 @@ def main():
         # --- [A] Algorithms ---
         fz = ff.get_foot_force(sim.data)
         pz = fh.get_foot_height(sim.data)
-        p_foot_contact = cm.prob_contact(sim.data, pz, fz)
+        p_foot_contact = cm.prob_contact(sim.data, pz, fz) #s_hat
+
+
+        p_hip = fh.get_hip_position(sim.data)
+
 
         # --- [A] verification ---
         ground_truth = get_ground_truth_contact(sim.model, sim.data, foot_ids)
@@ -78,18 +85,46 @@ def main():
             renderer.update_scene(sim.data)
             frames.append(renderer.render().copy())
             next_frame_time += frame_interval
+        
+        
+        # --- [C] FSM ---
+        contact_state = fsm.update(
+            p_foot_contact.ravel(),
+            cm.get_current_phase(sim.data.time),
+            T, TH )
 
-        # --- [C] Controller ---
+        z0, pcom_d, pcomdot_d, roll_d, pitch_d, yaw_d = gait.get_desired_state(
+            sim,
+            fh.get_foot_position()
+            p_foot_contact.ravel(),
+            cm.phi,
+            pdotcomb_d,  
+            yaw_dot)
+
+            
+
+        ??????????????
+        # --- [D] Balance Controller ---
         pdotcomb_d, yaw_dot = user_input.get_commands()
         pcom_d, pcom, tq_d = gait.balance_controller(
             sim, 
             fh.get_foot_position(), 
             p_foot_contact.ravel(), 
-            cm.phi, 
             ff.Jacobians, 
-            pdotcomb_d, 
-            yaw_dot)
+            pcomdot_d,
+            roll_d, pitch_d, yaw_d,
+            z0
+        )
 
+        # --- [E] Swing Controller ---
+        
+
+        _ = gait.swing_controller(p_hip, T_cphi):
+
+
+
+
+        
         ctrl.compute()
 
         sim.step(sim.ctrl0)
