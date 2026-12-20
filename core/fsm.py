@@ -58,6 +58,9 @@ class ContactFSM:
         Returns:
             updated ContactState
         """
+
+        prev_s_phi = self.s_phi
+
         t_swing = self.t_c_bar + self.t_0   # swing phase threshold
         t_stance = self.t_c + self.t_0       # stance phase threshold
 
@@ -87,6 +90,9 @@ class ContactFSM:
                 # 재접지 감지 → Contact
                 self.state = ContactState.CONTACT
 
+        if self.s_phi != prev_s_phi:
+                self.t_0 = t
+
         return self.state
 
     @property
@@ -114,7 +120,8 @@ class QuadrupedContactFSM:
             for name in self.LEG_NAMES
         }
 
-    def update(self, s_vec, phi_vec, T: float, threshold: float) -> np.ndarray:
+    # def update(self, s_vec, phi_vec, T: float, threshold: float) -> np.ndarray:
+    def update(self, s_vec, t) -> np.ndarray:
         """
         다리별로 FSM 을 갱신하고 QP 에 넘길 stance 벡터를 돌려준다.
 
@@ -124,8 +131,8 @@ class QuadrupedContactFSM:
             (4,) s_phi, 1 = stance
         """
         for i, name in enumerate(self.LEG_NAMES):
-            t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
-            self.legs[name].update(int(s_vec[i]), t_leg)
+            # t_leg = ((phi_vec[i] - threshold) % 1.0) * T   # swing 시작 기준 경과 시간
+            self.legs[name].update(int(s_vec[i]), t)
         return np.array([self.legs[name].s_phi for name in self.LEG_NAMES])
 
     def get_contact_pattern(self) -> dict[str, tuple[int, int]]:
@@ -230,4 +237,4 @@ if __name__ == "__main__":
         ]
     )
 
-    print("\n✅ All tests passed!")
+    print("\n All tests passed!")

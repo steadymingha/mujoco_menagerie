@@ -7,7 +7,7 @@ class ContactModel:
     def __init__(self):
         self.kalman_param()
         self.T = 1# 3 #0.6 # gait period [sec]
-        self.THRESHOLD = 0.667
+        self.THRESHOLD = 0.666
         
         self.s_phi = 0
         self.phi = 0

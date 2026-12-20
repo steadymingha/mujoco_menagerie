@@ -1,69 +1,73 @@
 """debug only: QuadrupedContactFSM 사용 예제.
 
 ContactModel 의 phase(phi) + 접촉 추정(s_hat) -> FSM -> QP 에 넘길 stance 벡터.
-main.py 에 넣을 부분은 아래 make_fsm() 와 fsm.update() 호출뿐이고,
-나머지는 동작을 눈으로 보기 위한 테스트 코드다.
+FSM 은 절대시간으로 돌아간다. 각 다리의 ContactFSM 이 t_0 (현재 phase 가 시작된
+시각) 를 스스로 들고 있고, s_phi 가 뒤집힐 때마다 갱신한다. 그래서 호출하는 쪽은
+sim.data.time 을 그대로 넘기면 되고, phi 는 시작할 때 seed 하는 데만 쓴다.
 
-실행: 프로젝트 루트에서  uv run python dbug/fsm_demo.py
+실행: 프로젝트 루트에서  ./.venv/bin/python dbug/fsm_demo.py
 """
 import sys
 import numpy as np
 sys.path.insert(0, ".")
 from core.ground_contact import ContactModel
-from core.fsm import QuadrupedContactFSM
+from core.fsm import QuadrupedContactFSM, ContactState
 
-LEGS = ["FL", "FR", "RL", "RR"]
+LEGS = QuadrupedContactFSM.LEG_NAMES
 
 
-# ── main.py 에 가져다 쓸 부분 ──────────────────────────────────────────────
+def make_fsm(cm, t):
+    """스케줄에 맞춰 FSM 을 만들고 각 다리를 현재 phase 로 seed 한다.
 
-def make_fsm(T, threshold, dt):
-    """gait 주기에 맞춘 FSM 생성.
-
-    t_c_bar = swing 이 끝나는 시각, t_c = stance 가 끝나는 시각.
-    둘 다 'swing 시작' 기준이다. t_c 를 한 스텝 당기지 않으면
-    다리 시계가 0 으로 되감기기 전에 Contact->Swing 이 걸리지 않는다.
+    seed 없이 두면 네 다리 모두 SWING / t_0 = 0 에서 출발하는데, trot 스케줄상
+    t = 0 에는 네 발 다 stance 이고 FL / RR 은 stance 를 이미 75% 지나 있다.
     """
-    return QuadrupedContactFSM(t_c_bar=(1.0 - threshold) * T, t_c=T - dt, t_0=0.0)
+    T, th = cm.T, cm.THRESHOLD
+    fsm = QuadrupedContactFSM(t_c_bar=(1 - th) * T, t_c=th * T, t_0=0.0)
+
+    phi, _ = cm.get_current_phase(t)
+    for i, name in enumerate(LEGS):
+        leg = fsm.legs[name]
+        if phi[i] < th:
+            leg.state, leg.t_0 = ContactState.CONTACT, t - phi[i] * T
+        else:
+            leg.state, leg.t_0 = ContactState.SWING, t - (phi[i] - th) * T
+    return fsm
 
 
-
-
-
-# ── 여기부터는 데모용 ──────────────────────────────────────────────────────
-
-def fake_s_hat(phi_vec, t, threshold):
+def fake_s_hat(phi, t, th):
     """접촉 추정값 대신 쓰는 가짜 센서.
     기본은 스케줄과 동일, 단 FL 은 일찍 닿고(Early) RR 은 늦게 닿는다(Late)."""
-    s = np.where(phi_vec < threshold, 1, 0)
-    if 2.0 < t < 4.0 and phi_vec[LEGS.index("FL")] > threshold + 0.15:
+    s = np.where(phi < th, 1, 0)
+    if 2.0 < t < 4.0 and phi[LEGS.index("FL")] > th + 0.15:
         s[LEGS.index("FL")] = 1      # swing 후반에 미리 착지
-    if 4.0 < t < 6.0 and phi_vec[LEGS.index("RR")] < 0.15:
+    if 4.0 < t < 6.0 and phi[LEGS.index("RR")] < 0.15:
         s[LEGS.index("RR")] = 0      # stance 시작인데 아직 못 닿음
     return s
 
+
 def main():
     cm = ContactModel()
-    T, TH, dt = cm.T, cm.THRESHOLD, 0.002
-    fsm = make_fsm(T, TH, dt)
+    T, th, dt = cm.T, cm.THRESHOLD, 0.002
+    fsm = make_fsm(cm, 0.0)
 
-    print(f"T={T}  THRESHOLD={TH}  swing={(1 - TH) * T:.3f}s")
-    print(f"{'t':>6} {'leg':>4} {'phi':>5} {'s_hat':>5}  {'state':<8} {'s_phi':>5}")
-    print("-" * 42)
+    print(f"T={T}  THRESHOLD={th}  stance={th * T:.3f}s  swing={(1 - th) * T:.3f}s")
+    print(f"{'t':>6} {'leg':>4} {'phi':>5} {'s_hat':>5}  {'state':<8} {'s_phi':>5} {'t_0':>7}")
+    print("-" * 50)
 
-    prev = dict.fromkeys(LEGS)
+    prev = {name: fsm.legs[name].state.name for name in LEGS}
     for k in range(int(7.0 / dt)):
         t = k * dt
-        phi_vec, _ = cm.get_current_phase(t)
-        s_vec = fake_s_hat(phi_vec, t, TH)
+        phi, _ = cm.get_current_phase(t)
+        s_vec = fake_s_hat(phi, t, th)
 
-        contact = fsm.update(s_vec, phi_vec, T, TH)
+        contact = fsm.update(s_vec, t)
 
         for i, name in enumerate(LEGS):   # 상태가 바뀐 순간만 출력
             state = fsm.legs[name].state.name
             if state != prev[name]:
-                print(f"{t:6.3f} {name:>4} {phi_vec[i]:5.2f} {s_vec[i]:>5}  "
-                      f"{state:<8} {contact[i]:>5}")
+                print(f"{t:6.3f} {name:>4} {phi[i]:5.2f} {s_vec[i]:>5}  "
+                      f"{state:<8} {contact[i]:>5} {fsm.legs[name].t_0:7.3f}")
                 prev[name] = state
 
     print(f"\ncontact vector for QP (FL,FR,RL,RR) = {contact}")

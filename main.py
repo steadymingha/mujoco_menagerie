@@ -14,7 +14,8 @@ from core.ground_contact import ContactModel
 from core.control import JointController, GaitController
 from graph import FootContactPlotter
 from claude_sim import *
-from core.fsm import QuadrupedContactFSM
+# from core.fsm import QuadrupedContactFSM
+from core.gait_scheduler import GaitScheduler
 
 SIMUL_TIME = 5.0  # Simulation duration in seconds
 
@@ -35,7 +36,8 @@ def main():
     cm = ContactModel() # leg contact detection
 
     T, TH, dt = cm.T, cm.THRESHOLD, 0.002
-    fsm = QuadrupedContactFSM(t_c_bar=(1.0 - TH) * T, t_c=T - dt, t_0=0.0)
+    # fsm = QuadrupedContactFSM(t_c_bar=(1.0 - TH) * T, t_c=T - dt, t_0=0.0)
+    gs = GaitScheduler(cm, sim.sim_time) # data.time vs sim_time ???
 
     gait = GaitController()
     ctrl = JointController(sim)
@@ -78,7 +80,7 @@ def main():
 
         # --- [A] verification ---
         ground_truth = get_ground_truth_contact(sim.model, sim.data, foot_ids)
-        plotter.update(p_foot_contact, ground_truth, fz=fz, pz=pz)
+        # plotter.update(p_foot_contact, ground_truth, fz=fz, pz=pz)
 
         # --- [B] Video Recording ---
         if renderer and sim.sim_time >= next_frame_time:
@@ -88,24 +90,23 @@ def main():
         
         
         # --- [C] FSM ---
-        contact_state = fsm.update(
-            p_foot_contact.ravel(),
-            cm.get_current_phase(sim.data.time),
-            T, TH )
+        contact_state = gs.gait_scheduler(
+            p_foot_contact.ravel(), #s_hat
+            sim.data.time ) # data.time vs sim_time ???
 
         z0, pcom_d, pcomdot_d, roll_d, pitch_d, yaw_d = gait.get_desired_state(
             sim,
-            fh.get_foot_position()
+            fh.get_foot_position(),
             p_foot_contact.ravel(),
             cm.phi,
             pdotcomb_d,  
             yaw_dot)
 
-            
 
-        ??????????????
         # --- [D] Balance Controller ---
         pdotcomb_d, yaw_dot = user_input.get_commands()
+
+        if contact_state == 1: # 다리 네개를 컨트롤러에 어떻게 넣을것인지......
         pcom_d, pcom, tq_d = gait.balance_controller(
             sim, 
             fh.get_foot_position(), 
@@ -119,7 +120,7 @@ def main():
         # --- [E] Swing Controller ---
         
 
-        _ = gait.swing_controller(p_hip, T_cphi):
+        # _ = gait.swing_controller(p_hip, T_cphi):
 
 
 

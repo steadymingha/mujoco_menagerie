@@ -1,7 +1,7 @@
 import numpy as np
 
 from core.ground_contact import ContactModel
-from core.fsm import QuadrupedContactFSM
+from core.fsm import QuadrupedContactFSM, ContactState
 
 LEGS = ["FL", "FR", "RL", "RR"]
 
@@ -14,34 +14,28 @@ class GaitScheduler:
         
         self.t = data.time
         self.t0 =  0 # start of current state, need to update 
-        self.phi = self.cm.get_current_phase(self.t)
+        self.phi = self.cm.get_current_phase(self.t)[0]
 
 
-        t_cbar = self.cm.phi * (1 - self.cm.THRESHOLD) # fixed swing duration
-        t_c = self.cm.phi * self.cm.THRESHOLD  # fixed stance duration
+        self.t_cbar = self.cm.T * (1 - self.cm.THRESHOLD) # fixed swing duration
+        self.t_c = self.cm.T * self.cm.THRESHOLD  # fixed stance duration
 
-        self.fsm = QuadrupedContactFSM(t_cbar, t_c, self.t0)
+        self.fsm = QuadrupedContactFSM(self.t_cbar, self.t_c, self.t0)
 
-
-    def gait_scheduler(self, s_hat): # s_hat is p_foot_contact(0 or 1)
-        prev = dict.fromkeys(LEGS)
-
+        th, T = self.cm.THRESHOLD, self.cm.T              # ← 여기서 소비
         for i, name in enumerate(LEGS):
-            t_leg = ((self.phi[i] - self.cm.THRESHOLD) % 1.0) * self.cm.T
-            self.fsm.legs[name].update(int(s_hat[i]), t_leg)
+            leg = self.fsm.legs[name]
+            if self.phi[i] < th:
+                leg.state, leg.t_0 = ContactState.CONTACT, self.t - self.phi[i] * T
+            else:
+                leg.state, leg.t_0 = ContactState.SWING, self.t - (self.phi[i] - th) * T
 
-        contact = np.array([self.fsm.legs[name].s_phi for name in LEGS])
+    def gait_scheduler(self, s_hat, t): # s_hat is p_foot_contact(0 or 1)
+        contact = self.fsm.update(s_hat, t)
+        state = self.fsm.legs
 
-        # for i, name in enumerate(LEGS):   # 상태가 바뀐 순간만 출력
-        #     state = fsm.legs[name].state.name
-        #     if state != prev[name]:
-        #         print(f"{t:6.3f} {name:>4} {phi_vec[i]:5.2f} {s_vec[i]:>5}  "
-        #               f"{state:<8} {contact[i]:>5}")
-        #         prev[name] = state
+        return contact, state
 
-        return prev
-
-    t0 update 확인할것
 
 
     
